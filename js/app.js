@@ -208,6 +208,7 @@ function dayReport(d, maxW = 5){ const L = S.logs.filter(l => l.d === d); const 
 let copyBox = null;
 function clipFor(g, s2, c){ const key = `${g}-${s2}-${c}`; const own = S.clips[key]; const sb = SUBJ.find(x => x.id === s2); const ch = QB.chapters(g, s2)[c];
   if (own) return { url: own, own: true, key };
+  const df = QB.CLIPS && QB.CLIPS[key]; if (df) return { url: 'https://www.youtube.com/watch?v=' + df[0], own: true, def: true, key, label: df[1], len: df[2] };
   const q = `${ch.name} ${sb.full} ป.${g} สอน`; return { url: 'https://www.youtube.com/results?search_query=' + encodeURIComponent(q), own: false, key, q }; }
 const ytOK = u => /^https:\/\/(www\.|m\.)?(youtube\.com\/(watch\?v=|shorts\/|embed\/)|youtu\.be\/)[\w-]{6,}/.test(u);
 function ytId(u){ const m = String(u || '').match(/^https:\/\/(?:www\.|m\.)?(?:youtube\.com\/(?:watch\?(?:[^#]*&)?v=|shorts\/|embed\/|live\/)|youtu\.be\/)([\w-]{11})/); return m ? m[1] : ''; }
@@ -454,7 +455,7 @@ let clipEdit = null;
 function clipFormHTML(k){ return `<form class="clipform1" novalidate data-act-form="saveClip1" data-k="${k}"><input class="clipin1" type="url" inputmode="url" placeholder="วางลิงก์ YouTube เช่น https://youtu.be/…" value="${esc(S.clips[k] || '')}" aria-label="ลิงก์คลิป YouTube"><button class="cta sm" type="submit">บันทึกคลิป</button></form>`; }
 function lessonViewHTML(){ const p = pending; const sb = SUBJ.find(x => x.id === p.refs[0][1]); const many = p.refs.length > 3;
   const clips = p.refs.slice(0, 3).map(([g, s2, c]) => { const cl = clipFor(g, s2, c); const ch = QB.chapters(g, s2)[c]; const emb = cl.own && ytEmbed(cl.url);
-    if (emb) return `<div class="clipcardx"><div class="vhead"><span class="play sm">▶</span><b>${esc(ch.name)}</b>${p.clip ? '<span class="seen">ดูแล้ว ✓</span>' : ''}</div>
+    if (emb) return `<div class="clipcardx"><div class="vhead"><span class="play sm">▶</span><span class="vt"><b>${esc(ch.name)}</b>${cl.def ? `<small>NockAcademy · ${esc(cl.label)} · ${esc(cl.len)} นาที</small>` : ''}</span>${p.clip ? '<span class="seen">ดูแล้ว ✓</span>' : ''}</div>
       <div class="vidwrap"><iframe id="yt-${cl.key}" src="${esc(emb)}" title="${esc(ch.name)}" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>
       <div class="vfoot"><a class="sub" href="${esc(cl.url)}" target="_blank" rel="noopener" data-act="clipOpened">คลิปไม่ขึ้น? เปิดใน YouTube ↗</a><button class="link" data-act="clipChange" data-v="${cl.key}">เปลี่ยนคลิป</button></div>
       ${clipEdit === cl.key ? clipFormHTML(cl.key) : ''}</div>`;
