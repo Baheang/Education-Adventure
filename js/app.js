@@ -221,19 +221,43 @@ function plain(html){ const d = document.createElement('div'); d.innerHTML = htm
 function stopSpeak(){ speaking = false; try { speechSynthesis.cancel(); } catch (e) {} }
 function speak(){ if (!('speechSynthesis' in window)) { toast('อุปกรณ์นี้ยังอ่านออกเสียงไม่ได้'); return; }
   if (speaking) { stopSpeak(); render(); return; }
-  const q = sess.items[sess.i]; const qt = plain(q.q); const parts = [qt].concat(q.choices.map((c, i) => `ตัวเลือกที่ ${i + 1}. ${plain(c)}`));
-  speechSynthesis.cancel(); speaking = true; const voices = speechSynthesis.getVoices();
-  parts.forEach((p, i) => { const u = new SpeechSynthesisUtterance(p); const th = /[฀-๿]/.test(p); const tv = thaiVoices(); if (th) { if (tv[0]) { u.voice = tv[0]; u.lang = tv[0].lang; } else if (!voices.length) u.lang = 'th-TH'; } else { u.lang = 'en-US'; const v = voices.find(x => /^en/i.test(x.lang || '')); if (v) u.voice = v; } u.rate = th ? 0.95 : 0.9; if (i === parts.length - 1) u.onend = u.onerror = () => { speaking = false; const b = document.querySelector('.speak'); if (b) { b.classList.remove('on'); b.textContent = '🔈 ฟังโจทย์'; } }; speechSynthesis.speak(u); });
+  const q = sess.items[sess.i]; const qt = plain(q.q); const parts = [qt].concat(q.choices.map((c, i) => `ตัวเลือกที่ ${i + 1} คือ ${plain(c)}`));
+  speechSynthesis.cancel(); speaking = true;
+  const us = parts.flatMap(p => utterances(p)); us.forEach((u, i) => { if (i === us.length - 1) u.onend = u.onerror = () => { speaking = false; const b = document.querySelector('.speak'); if (b) { b.classList.remove('on'); b.textContent = '🔈 ฟังโจทย์'; } }; speechSynthesis.speak(u); });
   render(); }
+/* ---------- Thai text-to-speech helpers ---------- */
+const UNIT_TH = { 'ตร.ซม.': 'ตารางเซนติเมตร', 'ตร.ม.': 'ตารางเมตร', 'ลบ.ซม.': 'ลูกบาศก์เซนติเมตร', 'ลบ.ม.': 'ลูกบาศก์เมตร', 'ซม.': 'เซนติเมตร', 'มม.': 'มิลลิเมตร', 'กม.': 'กิโลเมตร', 'กก.': 'กิโลกรัม', 'มล.': 'มิลลิลิตร', 'ม.': 'เมตร', 'ก.': 'กรัม', 'ล.': 'ลิตร', 'ชม.': 'ชั่วโมง', 'นาที': 'นาที' };
+function thaiSay(t){ let x = String(t);
+  x = x.replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}\u{200D}\u{20E3}]/gu, ' ');
+  x = x.replace(/(\d),(?=\d{3})/g, '$1');
+  x = x.replace(/(\d{1,2})[.:](\d{2})\s*น\./g, (_, h, m) => `${+h} นาฬิกา${+m ? ' ' + (+m) + ' นาที' : ''}`).replace(/(\d)\s*น\./g, '$1 นาฬิกา');
+  x = x.replace(/พ\.ศ\./g, 'พุทธศักราช').replace(/ค\.ศ\./g, 'คริสต์ศักราช').replace(/ป\.\s?([1-6])/g, 'ประถมศึกษาปีที่ $1').replace(/ม\.\s?([1-6])(?!\d)/g, 'มัธยมศึกษาปีที่ $1').replace(/ฯลฯ/g, 'และอื่น ๆ').replace(/(\S)ฯ/g, '$1');
+  for (const [k, v] of Object.entries(UNIT_TH)) x = x.replace(new RegExp('(\\d)\\s*' + k.replace(/\./g, '\\.'), 'g'), '$1 ' + v + ' ');
+  x = x.replace(/(\d)\/(\d)/g, '$1 ส่วน $2').replace(/(\d)\s*:\s*(\d)/g, '$1 ต่อ $2').replace(/(\d)\s*%/g, '$1 เปอร์เซ็นต์').replace(/(\d)\s*°/g, '$1 องศา').replace(/²/g, ' กำลังสอง ').replace(/³/g, ' กำลังสาม ');
+  x = x.replace(/×/g, ' คูณ ').replace(/÷/g, ' หาร ').replace(/\+/g, ' บวก ').replace(/(\d|\))\s*[−–-]\s*(?=\d|\()/g, '$1 ลบ ').replace(/−/g, ' ลบ ').replace(/≥/g, ' มากกว่าหรือเท่ากับ ').replace(/≤/g, ' น้อยกว่าหรือเท่ากับ ').replace(/≠/g, ' ไม่เท่ากับ ').replace(/=/g, ' เท่ากับ ').replace(/>/g, ' มากกว่า ').replace(/</g, ' น้อยกว่า ');
+  x = x.replace(/[?？]/g, ' ').replace(/…|\.{3}/g, ' ').replace(/[“”"«»()[\]{}·•|_*#~^]/g, ' ').replace(/\s+/g, ' ').trim(); return x; }
+function bestThaiVoice(){ const tv = thaiVoices(); if (S.voiceName) { const v = tv.find(x => x.name === S.voiceName); if (v) return v; } return tv.find(v => v.localService) || tv[0] || null; }
+function chunks(t, n = 140){ const out = []; let cur = ''; for (const w of t.split(/(?<=[ .,!])/)) { if ((cur + w).length > n && cur) { out.push(cur.trim()); cur = ''; } cur += w; } if (cur.trim()) out.push(cur.trim()); return out; }
+function utterances(text, o = {}){ const th = /[\u0E00-\u0E7F]/.test(text); const voices = speechSynthesis.getVoices(); const out = [];
+  const t = th ? thaiSay(text) : text.replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, ' ').trim(); if (!t) return out;
+  for (const c of chunks(t)) { const u = new SpeechSynthesisUtterance(c);
+    if (th) { u.lang = 'th-TH'; const v = bestThaiVoice(); if (v) { u.voice = v; u.lang = String(v.lang || 'th-TH').replace('_', '-'); } u.rate = o.rate || S.voiceRate || 0.95; }
+    else { u.lang = 'en-US'; const v = voices.find(x => /^en[-_]US/i.test(x.lang || '')) || voices.find(x => /^en/i.test(x.lang || '')); if (v) u.voice = v; u.rate = 0.9; }
+    if (o.pitch) u.pitch = o.pitch; out.push(u); } return out; }
 
 let voiceInfo = null;
 function thaiVoices(){ try { return speechSynthesis.getVoices().filter(v => /^th(a)?([-_]|$)/i.test(v.lang || '') || /thai|ไทย/i.test(v.name || '')); } catch (e) { return []; } }
 function testVoice(){ if (!('speechSynthesis' in window)) { voiceInfo = { ok: false, msg: 'เบราว์เซอร์นี้อ่านออกเสียงไม่ได้ ลองเปิดด้วย Chrome' }; render(); return; }
   const go = () => { const th = thaiVoices(); const all = speechSynthesis.getVoices();
     const list = all.slice(0, 40).map(v => `${v.name} (${v.lang})`).join(', '); voiceInfo = th.length ? { ok: true, msg: `พบเสียงภาษาไทย: ${th.map(v => v.name + ' (' + v.lang + ')').join(', ')} — ถ้าได้ยิน "สวัสดีน้องภูมิ" แปลว่าพร้อมใช้` } : { ok: false, msg: `Chrome ยังไม่เห็นเสียงภาษาไทย · เสียงที่ Chrome เห็นตอนนี้ ${all.length} เสียง: ${list || '(ไม่มีเลย)'} · ลองปิด Chrome ให้สนิทแล้วเปิดใหม่` };
-    try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance('สวัสดีน้องภูมิ เก่งมากเลย'); if (th[0]) { u.voice = th[0]; u.lang = th[0].lang; } else if (!all.length) u.lang = 'th-TH'; u.onerror = e => { voiceInfo = { ok: false, msg: (voiceInfo ? voiceInfo.msg + ' · ' : '') + 'เกิดข้อผิดพลาดตอนพูด: ' + (e.error || 'ไม่ทราบสาเหตุ') }; render(); }; speechSynthesis.speak(u); } catch (e) {} render(); };
+    try { speechSynthesis.cancel(); const u = utterances('สวัสดีน้องภูมิ วันนี้มาฝึกกันนะ 12 + 5 = 17 เก่งมากเลย')[0]; u.onerror = e => { voiceInfo = { ok: false, msg: (voiceInfo ? voiceInfo.msg + ' · ' : '') + 'เกิดข้อผิดพลาดตอนพูด: ' + (e.error || 'ไม่ทราบสาเหตุ') }; render(); }; speechSynthesis.speak(u); } catch (e) {} render(); };
   if (speechSynthesis.getVoices().length) go(); else { speechSynthesis.onvoiceschanged = () => { speechSynthesis.onvoiceschanged = null; go(); }; setTimeout(() => { if (!voiceInfo) go(); }, 1500); } }
-function sayShort(t){ if (!S.voice || !('speechSynthesis' in window)) return; try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(t.replace(/[^฀-๿\w\s!,.]/g, '')); const tv = thaiVoices(); if (tv[0]) { u.voice = tv[0]; u.lang = tv[0].lang; } else if (!speechSynthesis.getVoices().length) u.lang = 'th-TH'; u.rate = 1; u.pitch = 1.15; speechSynthesis.speak(u); } catch (e) {} }
+function voicePickHTML(){ if (!('speechSynthesis' in window)) return ''; const tv = thaiVoices(); const cur = bestThaiVoice();
+  const vs = tv.length > 1 ? `<p class="sub" style="margin:10px 0 6px">เลือกเสียงภาษาไทย (ลองฟังแล้วเลือกเสียงที่ชัดที่สุด)</p><div class="vlist">${tv.map((v, i) => `<button class="cnt ${cur && v.name === cur.name ? 'on' : ''}" data-act="pickVoice" data-v="${i}">${esc(v.name.replace(/Microsoft |Google |Android /g, ''))}${v.localService ? '' : ' ☁️'}</button>`).join('')}</div>` : '';
+  const rt = S.voiceRate || 0.95; return vs + `<p class="sub" style="margin:10px 0 6px">ความเร็วในการอ่าน</p><div class="counts" style="grid-template-columns:repeat(3,minmax(0,1fr))">${[[0.8, '🐢 ช้า'], [0.95, 'ปกติ'], [1.1, '🐇 เร็ว']].map(([v, l]) => `<button class="cnt ${Math.abs(v - rt) < .01 ? 'on' : ''}" data-act="voiceRate" data-v="${v}">${l}</button>`).join('')}</div>`; }
+const VOICE_ACT = { pickVoice: v => { const tv = thaiVoices(); const x = tv[+v]; if (!x) return; S.voiceName = x.name; save(); render(); const S0 = S.voice; S.voice = true; sayShort('สวัสดีน้องภูมิ เสียงนี้ชัดไหม'); S.voice = S0; },
+  voiceRate: v => { S.voiceRate = +v; save(); render(); const S0 = S.voice; S.voice = true; sayShort('ลองฟังความเร็วนี้นะ 25 คูณ 4 เท่ากับ 100'); S.voice = S0; } };
+function sayShort(t){ if (!S.voice || !('speechSynthesis' in window)) return; try { speechSynthesis.cancel(); utterances(t, { rate: Math.min(1.2, (S.voiceRate || 0.95) + 0.05), pitch: 1.1 }).forEach(u => speechSynthesis.speak(u)); } catch (e) {} }
 /* ---------- views ---------- */
 function heroHTML(){ const [g, em] = greet(); const t = S.days[today()] || 0; const st = streak();
   const line = t === 0 ? `วันนี้มาฝึกกันนะ เป้าหมาย ${S.goal} ข้อ น้องภูมิทำได้แน่นอน!` : t >= S.goal ? `วันนี้ทำครบเป้า ${t} ข้อแล้ว เก่งมาก! 🎉 อยากฝึกต่ออีกก็ได้นะ` : `วันนี้ทำไปแล้ว ${t} ข้อ อีก ${S.goal - t} ข้อจะครบเป้า สู้ ๆ!`;
@@ -382,7 +406,7 @@ function goalHTML(){ const t = S.days[today()] || 0; const p = Math.min(100, pct
     <section class="card score"><div class="ring" style="--p:${p}"><div>${t}<small>จาก ${S.goal} ข้อวันนี้</small></div></div><h2>${t >= S.goal ? `ครบเป้าวันนี้แล้ว เก่งมาก${NAME}! 🎉` : t ? `อีก ${S.goal - t} ข้อจะครบเป้า สู้ ๆ นะ!` : `วันนี้ยังไม่ได้เริ่ม มาฝึกกันเถอะ${NAME}!`}</h2><p class="sub" style="margin:0">ฝึกต่อเนื่อง 🔥 ${streak()} วัน</p></section>
     <p class="sec">ตั้งเป้าจำนวนข้อต่อวัน</p><div class="counts" style="grid-template-columns:repeat(4,minmax(0,1fr))">${[10, 20, 30, 50].map(n => `<button class="cnt ${n === S.goal ? 'on' : ''}" data-act="goal" data-v="${n}">${n}</button>`).join('')}</div>
     <p class="sec">28 วันที่ผ่านมา</p><div class="card" style="padding:14px"><div class="days">${cells.join('')}</div><p class="sub" style="margin:10px 0 0;font-size:14px">สีเข้มขึ้นเมื่อทำได้ใกล้หรือเกินเป้า · กรอบสีส้มคือวันนี้</p></div>
-    <p class="sec">เสียงพูดชมและอ่านโจทย์</p><button class="ghost" style="margin-top:0" data-act="testVoice">🔊 ทดสอบเสียงภาษาไทย</button>${voiceInfo ? `<div class="explain ${voiceInfo.ok ? 'ok' : 'no'}" style="margin-top:10px">${esc(voiceInfo.msg)}</div>` : ''}
+    <p class="sec">เสียงพูดชมและอ่านโจทย์</p><button class="ghost" style="margin-top:0" data-act="testVoice">🔊 ทดสอบเสียงภาษาไทย</button>${voicePickHTML()}${voiceInfo ? `<div class="explain ${voiceInfo.ok ? 'ok' : 'no'}" style="margin-top:10px">${esc(voiceInfo.msg)}</div>` : ''}
     <p class="sec">ข้อมูลการฝึก</p><p class="sub" id="synctext">${esc(syncText())}</p>${famHTML()}
     ${confirmReset ? `<div class="confirm"><b>ล้างประวัติการฝึกทั้งหมด?</b><br>คะแนน ข้อผิด และสถิติรายวันจะหายไป ย้อนกลับไม่ได้<div class="btns"><button class="ghost" style="margin:0" data-act="resetNo">ยกเลิก</button><button class="cta" style="background:var(--bad)" data-act="resetYes">ล้างข้อมูล</button></div></div>` : `<button class="ghost danger" data-act="reset">ล้างประวัติการฝึก</button>`}</div>`; }
 
@@ -490,7 +514,7 @@ document.addEventListener('submit', e => { const f = e.target.closest('[data-act
 document.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (!b || b.disabled) return; const f = ACT[b.dataset.act]; if (f) f(b.dataset.v, b); });
 
 /* ---------- boot (keeps an open quiz across live updates) ---------- */
-Object.assign(ACT, FAM_ACT);
+Object.assign(ACT, FAM_ACT, VOICE_ACT);
 startSync();
 window.claude?.hot?.snapshot?.(() => ({ view, sess: sess ? { mode: sess.mode, title: sess.title, ids: sess.ids, i: sess.i, picks: sess.picks, msgs: sess.msgs, pts: sess.pts, score: sess.score, levelUp: sess.levelUp, run: sess.run, best: sess.best, start: sess.start, end: sess.end || 0 } : null }));
 /* ---------- กล่องสุ่มรางวัล: ทุก 2,000 แต้ม · กล่องที่ 6, 12, 18 … เป็นแจ็กพอต ---------- */
