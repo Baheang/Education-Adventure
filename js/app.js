@@ -168,7 +168,7 @@ function sequential(){ const all = QB.build(S.grade, S.subj); const startAt = al
 function wrongList(){ return Object.entries(S.ans).filter(([, a]) => a[0] === 0).sort((x, y) => y[1][2] - x[1][2]).map(([id]) => byId(id)).filter(Boolean); }
 
 const refsOf = items => { const seen = new Set(), out = []; items.forEach(q => { const [g, s] = q.id.split('-'); const k = g + '-' + s + '-' + q.ch; if (!seen.has(k)) { seen.add(k); out.push([+g, s, q.ch]); } }); return out; };
-function goLesson(p){ if (!p.refs) p.refs = p.chs ? p.chs.map(c => [p.grade, p.subj, c]) : refsOf(p.items); if (!p.items.length) { toast('ไม่มีข้อให้ฝึกในส่วนนี้'); return; } p.t0 = Date.now(); p.away = 0; p.hidAt = 0; p.warn = 0; pending = p; view = 'lesson'; stopSpeak(); render(); window.scrollTo(0, 0); }
+function goLesson(p){ clipEdit = null; if (!p.refs) p.refs = p.chs ? p.chs.map(c => [p.grade, p.subj, c]) : refsOf(p.items); if (!p.items.length) { toast('ไม่มีข้อให้ฝึกในส่วนนี้'); return; } p.t0 = Date.now(); p.away = 0; p.hidAt = 0; p.warn = 0; pending = p; view = 'lesson'; stopSpeak(); render(); window.scrollTo(0, 0); }
 function lessonCard(g, s, ci, open){ const L = (QB.LESSONS[g + '-' + s] || [])[ci]; const ch = QB.chapters(g, s)[ci]; if (!L || !ch) return '';
   const photos = L.filter(x => x.startsWith('photo:') && QB.PHOTOS && QB.PHOTOS[x.slice(6)]); const pts = L.filter(x => !x.startsWith('ตัวอย่าง') && !x.startsWith('fig:') && !x.startsWith('photo:')), ex = L.filter(x => x.startsWith('ตัวอย่าง')), figs = L.filter(x => x.startsWith('fig:') && QB.LFIG && QB.LFIG[x.slice(4)]);
   return `<details class="lesson" ${open ? 'open' : ''}><summary><span class="lnum">${ci + 1}</span><span>${esc(ch.name)}</span></summary>${photos.map(x => { const ph = QB.PHOTOS[x.slice(6)]; return `<figure class="photo"><img src="${ph.src}" alt="${esc(ph.th)}" loading="lazy"><figcaption><b>${esc(ph.th)}</b><span>ภาพ: ${esc(ph.author)} · ${esc(ph.license)} · <a href="https://commons.wikimedia.org/wiki/File:${encodeURIComponent(ph.file)}" target="_blank" rel="noopener">Wikimedia Commons</a></span></figcaption></figure>`; }).join('')}<ul>${pts.map(x => `<li>${x}</li>`).join('')}</ul>${figs.map(f => `<div class="figbox lfig">${QB.LFIG[f.slice(4)]()}</div>`).join('')}${ex.map(x => `<div class="lex">💡 ${x}</div>`).join('')}</details>`; }
@@ -210,6 +210,12 @@ function clipFor(g, s2, c){ const key = `${g}-${s2}-${c}`; const own = S.clips[k
   if (own) return { url: own, own: true, key };
   const q = `${ch.name} ${sb.full} ป.${g} สอน`; return { url: 'https://www.youtube.com/results?search_query=' + encodeURIComponent(q), own: false, key, q }; }
 const ytOK = u => /^https:\/\/(www\.|m\.)?(youtube\.com\/(watch\?v=|shorts\/|embed\/)|youtu\.be\/)[\w-]{6,}/.test(u);
+function ytId(u){ const m = String(u || '').match(/^https:\/\/(?:www\.|m\.)?(?:youtube\.com\/(?:watch\?(?:[^#]*&)?v=|shorts\/|embed\/|live\/)|youtu\.be\/)([\w-]{11})/); return m ? m[1] : ''; }
+function ytStart(u){ const m = String(u || '').match(/[?&#](?:t|start)=(?:(\d+)h)?(?:(\d+)m)?(\d+)s?/); return m ? (+(m[1] || 0)) * 3600 + (+(m[2] || 0)) * 60 + (+m[3]) : 0; }
+function ytEmbed(u){ const id = ytId(u); if (!id) return ''; const st = ytStart(u); return `https://www.youtube-nocookie.com/embed/${id}?rel=0&modestbranding=1&playsinline=1&hl=th${st ? '&start=' + st : ''}`; }
+function clipSeen(){ const p = pending; if (!p || p.clip) return; p.clip = 1; if (p.mission) { const m = S.missions[p.mission.d]; const t = m && m.topics[p.mission.k]; if (t && !t.clip) { t.clip = 1; save(); markDirty('logs'); } } }
+/* tapping into an embedded player moves focus into the iframe -> counts as watching the clip */
+window.addEventListener('blur', () => setTimeout(() => { const a = document.activeElement; if (a && a.tagName === 'IFRAME' && a.closest('.vidwrap') && view === 'lesson') { clipSeen(); const s = a.closest('.clipcardx'); if (s && !s.querySelector('.seen')) s.querySelector('.vhead').insertAdjacentHTML('beforeend', '<span class="seen">ดูแล้ว ✓</span>'); } }, 0));
 function lineHref(d){ let txt = dayReport(d, 3) + '\n— ส่งจากแอปฐานลับน้องภูมิ 🧒'; if (txt.length > 1500) txt = dayReport(d, 0).slice(0, 1500) + '…'; return 'https://line.me/R/share?text=' + encodeURIComponent(txt); }
 function lineBtn(d, big){ const m = S.missions[d]; const sent = m && m.sent; return `<a class="linebtn ${big ? 'big' : ''}" href="${lineHref(d)}" target="_blank" rel="noopener" data-act="lineSent" data-v="${d}"><span class="lg">LINE</span>${sent ? 'ส่งรายงานทางไลน์อีกครั้ง' : 'ส่งรายงานให้ผู้ปกครองทางไลน์'}</a>${sent ? `<p class="sub sentnote">📤 กดส่งไลน์แล้วเมื่อ ${new Date(sent).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' })} น.</p>` : ''}`; }
 async function copyReport(d){ const txt = dayReport(d); try { await navigator.clipboard.writeText(txt); toast('คัดลอกรายงานแล้ว วางในไลน์ได้เลย'); copyBox = null; } catch (e) { copyBox = { d, txt }; render(); } }
@@ -444,10 +450,17 @@ function studyGateHTML(p){ const left = studyLeft(p); const done = STUDY_SECS - 
     <div class="sgbar"><i style="width:${pc}%"></i></div><span class="sgleft">ทบทวนแล้ว ${mmss(done)} · อีก <b>${mmss(left)}</b> นาที จึงเริ่มทำแบบฝึกหัดได้</span></div>`; }
 function studyTick(){ const p = pending; if (!p || view !== 'lesson') return; const left = studyLeft(p); const g = document.getElementById('studygate'); if (!left && !studiedToday(p)) markStudied(p);
   if (g) g.outerHTML = studyGateHTML(p); const btn = document.getElementById('beginbtn'); if (btn) { btn.classList.toggle('locked', !!left); btn.textContent = left ? `🔒 เริ่มทำแบบฝึกหัดได้ในอีก ${mmss(left)}` : `เข้าใจแล้ว เริ่มทำแบบฝึกหัด ${p.items.length} ข้อ 🚀`; } }
+let clipEdit = null;
+function clipFormHTML(k){ return `<form class="clipform1" novalidate data-act-form="saveClip1" data-k="${k}"><input class="clipin1" type="url" inputmode="url" placeholder="วางลิงก์ YouTube เช่น https://youtu.be/…" value="${esc(S.clips[k] || '')}" aria-label="ลิงก์คลิป YouTube"><button class="cta sm" type="submit">บันทึกคลิป</button></form>`; }
 function lessonViewHTML(){ const p = pending; const sb = SUBJ.find(x => x.id === p.refs[0][1]); const many = p.refs.length > 3;
-  const clips = p.refs.slice(0, 3).map(([g, s2, c]) => { const cl = clipFor(g, s2, c); const ch = QB.chapters(g, s2)[c];
-    return `<a class="clipcard" href="${esc(cl.url)}" target="_blank" rel="noopener" data-act="clipOpened"><span class="play">▶</span><span class="ctx"><b>${esc(ch.name)}</b><span>${cl.own ? 'คลิปที่ผู้ปกครองเลือกไว้' : 'เปิด YouTube ค้นหาคลิปสอนบทนี้ · เลือกคลิปที่ยาวไม่เกิน 10 นาที'}</span></span>${p.clip ? '<span class="seen">ดูแล้ว ✓</span>' : ''}</a>`; }).join('');
-  return `<div class="wrap" style="padding-top:16px"><section class="card clipbox"><div class="stepn">ขั้นที่ 1</div><h2>🎬 ดูคลิปสอนก่อน (ไม่เกิน 10 นาที)</h2>${clips}<p class="sub" style="margin:8px 0 0">ดูจบแล้วกลับมาที่แอปนี้ เพื่ออ่านสรุปและทำแบบฝึกหัดต่อ</p></section>
+  const clips = p.refs.slice(0, 3).map(([g, s2, c]) => { const cl = clipFor(g, s2, c); const ch = QB.chapters(g, s2)[c]; const emb = cl.own && ytEmbed(cl.url);
+    if (emb) return `<div class="clipcardx"><div class="vhead"><span class="play sm">▶</span><b>${esc(ch.name)}</b>${p.clip ? '<span class="seen">ดูแล้ว ✓</span>' : ''}</div>
+      <div class="vidwrap"><iframe id="yt-${cl.key}" src="${esc(emb)}" title="${esc(ch.name)}" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>
+      <div class="vfoot"><a class="sub" href="${esc(cl.url)}" target="_blank" rel="noopener" data-act="clipOpened">คลิปไม่ขึ้น? เปิดใน YouTube ↗</a><button class="link" data-act="clipChange" data-v="${cl.key}">เปลี่ยนคลิป</button></div>
+      ${clipEdit === cl.key ? clipFormHTML(cl.key) : ''}</div>`;
+    return `<a class="clipcard" href="${esc(cl.url)}" target="_blank" rel="noopener" data-act="clipOpened"><span class="play">▶</span><span class="ctx"><b>${esc(ch.name)}</b><span>${cl.own ? 'คลิปที่ผู้ปกครองเลือกไว้' : 'เปิด YouTube ค้นหาคลิปสอนบทนี้ · เลือกคลิปที่ยาวไม่เกิน 10 นาที'}</span></span>${p.clip ? '<span class="seen">ดูแล้ว ✓</span>' : ''}</a>
+      ${cl.own ? '' : `<details class="clippaste" ${clipEdit === cl.key ? 'open' : ''}><summary>📌 เจอคลิปที่ใช่แล้ว? วางลิงก์ไว้ดูในแอปครั้งต่อไป</summary>${clipFormHTML(cl.key)}</details>`}`; }).join('');
+  return `<div class="wrap" style="padding-top:16px"><section class="card clipbox"><div class="stepn">ขั้นที่ 1</div><h2>🎬 ดูคลิปสอนก่อน (ไม่เกิน 10 นาที)</h2>${clips}<p class="sub" style="margin:8px 0 0">${p.refs.slice(0, 3).every(([g, s2, c]) => ytEmbed(clipFor(g, s2, c).url)) ? 'ดูคลิปได้ในแอปเลย ดูจบแล้วเลื่อนลงไปอ่านสรุปต่อนะ' : 'ดูจบแล้วกลับมาที่แอปนี้ เพื่ออ่านสรุปและทำแบบฝึกหัดต่อ'}</p></section>
     <section class="card lhero" style="margin-top:14px"><div class="stepn">ขั้นที่ 2</div><div class="lbig">📖</div><h2>อ่านสรุปก่อนนะ ${NAME}</h2><p class="sub" style="margin:0">${sb.icon} ${esc(p.title)} · ${p.refs.length} บท · ${p.items.length} ข้อ<br>${studyLeft(p) ? 'ทบทวนอย่างน้อย 5 นาที (อ่านสรุปหรือดูคลิป) แล้วไปลุยโจทย์กัน!' : 'วันนี้ทบทวนบทนี้ครบแล้ว อ่านซ้ำอีกนิดก็ได้นะ'}</p></section>
     <div style="margin-top:14px">${p.refs.map(([g, s2, c], k) => lessonCard(g, s2, c, !many || k === 0)).join('')}</div>
     ${many ? '<p class="sub" style="text-align:center">แตะชื่อบทเพื่อเปิดอ่านสรุปบทอื่น ๆ</p>' : ''}
@@ -491,6 +504,10 @@ const ACT = {
   startMission: v => startMission(+v),
   copyReport: v => copyReport(v),
   clipOpened: () => { if (!pending) return; pending.clip = 1; if (pending.mission) { const m = S.missions[pending.mission.d]; const t = m && m.topics[pending.mission.k]; if (t && !t.clip) { t.clip = 1; save(); markDirty('logs'); } } setTimeout(render, 500); },
+  saveClip1: (k, f) => { const v = (f.querySelector('input').value || '').trim(); if (!k) return;
+    if (!v) { delete S.clips[k]; } else if (!ytId(v)) { toast('ลิงก์นี้ยังไม่ใช่ลิงก์คลิป YouTube ลองกด "แชร์" ใต้คลิป แล้ว "คัดลอกลิงก์" นะ'); return; } else S.clips[k] = v;
+    clipEdit = null; save(); markDirty('logs'); toast(v ? '🎬 บันทึกคลิปแล้ว ดูในแอปได้เลย (ทุกเครื่อง)' : 'ลบคลิปของบทนี้แล้ว'); render(); },
+  clipChange: k => { clipEdit = clipEdit === k ? null : k; render(); },
   saveClips: () => { let bad = 0; document.querySelectorAll('input.clipin').forEach(inp => { const v = inp.value.trim(); if (!v) { delete S.clips[inp.dataset.k]; return; } if (ytOK(v)) S.clips[inp.dataset.k] = v; else bad++; }); save(); markDirty('logs'); toast(bad ? `บันทึกแล้ว แต่มี ${bad} ลิงก์ที่ไม่ใช่ลิงก์ YouTube` : 'บันทึกคลิปแล้ว'); render(); },
   lineSent: v => { const m = S.missions[v]; if (m) { m.sent = Date.now(); save(); markDirty('logs'); setTimeout(render, 400); } },
   mGrade: v => { S.missionGrade = +v; save(); markDirty('logs'); render(); },
@@ -510,7 +527,7 @@ const ACT = {
   resetNo: () => { confirmReset = false; render(); },
   resetYes: () => { const groups = new Set(Object.keys(S.ans).map(groupKey)); S.ans = {}; S.dayDev = {}; S.xpDev = {}; S.logs = []; S.missions = {}; S.gifts = {}; S.spentDev = {}; S.td = { tw: [], wave: 1, best: 0, t: Date.now() }; markDirty('td'); recomputeDays(); S.pick = {}; S.resetAt = Date.now(); save(); QB.GRADES.forEach(g => SUBJ.forEach(x => groups.add('a-' + g + '-' + x.id))); groups.forEach(markDirty); markDirty('meta'); markDirty('logs'); confirmReset = false; toast('ล้างประวัติเรียบร้อยแล้ว'); render(); }
 };
-document.addEventListener('submit', e => { const f = e.target.closest('[data-act-form]'); if (!f) return; e.preventDefault(); const fn = ACT[f.dataset.actForm]; if (fn) fn(); });
+document.addEventListener('submit', e => { const f = e.target.closest('[data-act-form]'); if (!f) return; e.preventDefault(); const fn = ACT[f.dataset.actForm]; if (fn) fn(f.dataset.k, f); });
 document.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (!b || b.disabled) return; const f = ACT[b.dataset.act]; if (f) f(b.dataset.v, b); });
 
 /* ---------- boot (keeps an open quiz across live updates) ---------- */
