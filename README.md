@@ -17,3 +17,7 @@
 - `js/*13.js` — โจทย์ ป.1–ป.3 · `js/iq.js` — โจทย์ท้าทาย
 - `js/lessons*.js` — สรุปบทเรียน · `js/photos.js` + `img/` — ภาพจาก Wikimedia Commons (ระบุผู้ถ่ายและสัญญาอนุญาตในแอป)
 - `js/app.js` — หน้าจอและระบบทั้งหมด
+
+## ซิงก์ข้ามเครื่อง (Firebase)
+ใส่ค่า `firebaseConfig` ของโปรเจกต์ Firebase ใน `js/firebase-config.js` แล้วในแอปไปที่เมนู "เป้าหมาย" → สร้างหรือใส่ "รหัสครอบครัว" ทุกเครื่องที่ใช้รหัสเดียวกันจะเห็นข้อมูลชุดเดียวกัน
+ต้องเปิด Firestore และ Authentication แบบ Anonymous และตั้ง Firestore Rules ตามไฟล์ `firestore.rules`

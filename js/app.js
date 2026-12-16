@@ -77,10 +77,42 @@ function mergeSnap(qs){ let changed = false; const seen = new Set();
   const groups = new Set(Object.keys(S.ans).map(groupKey)); groups.forEach(k => { if (!seen.has(k)) markDirty(k); }); if (!seen.has('meta') && (Object.keys(S.dayDev).length || S.resetAt || xpTotal())) markDirty('meta');
   if (tdMerge(qs)) changed = true;
   if (changed) { recomputeDays(); save(); if (view !== 'quiz' && view !== 'lesson') render(); else renderSync(); } }
-function syncText(){ return { on: '☁️ ซิงก์แล้ว — คอม แท็บเล็ต มือถือ เห็นสถิติเดียวกัน (ต้องล็อกอิน claude.ai บัญชีเดียวกัน)', loading: '☁️ กำลังเชื่อมต่อ…', slow: '☁️ ยังเชื่อมต่อไม่ได้ ตอนนี้บันทึกในเครื่องนี้ไว้ก่อน จะส่งขึ้นเมื่อเชื่อมต่อได้', error: '⚠️ ซิงก์ไม่สำเร็จ ตอนนี้บันทึกในเครื่องนี้เท่านั้น', local: '📱 บันทึกในเครื่องนี้เท่านั้น (เปิดผ่านลิงก์และล็อกอิน claude.ai เพื่อซิงก์ข้ามเครื่อง)' }[sync.state]; }
+function syncText(){ if (sync.mode === 'fb') return { on: `☁️ ซิงก์แล้ว — ทุกเครื่องที่ใส่รหัสครอบครัว ${famCode()} เห็นสถิติเดียวกัน`, loading: '☁️ กำลังเชื่อมต่อ…', slow: '☁️ ยังเชื่อมต่อไม่ได้ ตอนนี้บันทึกในเครื่องนี้ไว้ก่อน จะส่งขึ้นเมื่อมีอินเทอร์เน็ต', error: `⚠️ ซิงก์ไม่สำเร็จ (${sync.err || 'ไม่ทราบสาเหตุ'}) ตอนนี้บันทึกในเครื่องนี้เท่านั้น`, local: window.FB_CONFIG ? '📱 บันทึกในเครื่องนี้เท่านั้น — สร้างหรือใส่รหัสครอบครัวด้านล่างเพื่อซิงก์ข้ามเครื่อง' : '📱 บันทึกในเครื่องนี้เท่านั้น' }[sync.state];
+  return { on: '☁️ ซิงก์แล้ว — คอม แท็บเล็ต มือถือ เห็นสถิติเดียวกัน (ต้องล็อกอิน claude.ai บัญชีเดียวกัน)', loading: '☁️ กำลังเชื่อมต่อ…', slow: '☁️ ยังเชื่อมต่อไม่ได้ ตอนนี้บันทึกในเครื่องนี้ไว้ก่อน จะส่งขึ้นเมื่อเชื่อมต่อได้', error: '⚠️ ซิงก์ไม่สำเร็จ ตอนนี้บันทึกในเครื่องนี้เท่านั้น', local: '📱 บันทึกในเครื่องนี้เท่านั้น (เปิดผ่านลิงก์และล็อกอิน claude.ai เพื่อซิงก์ข้ามเครื่อง)' }[sync.state]; }
 function renderSync(){ const el = document.getElementById('sync'); if (el) { el.textContent = sync.state === 'on' ? '☁️' : sync.state === 'local' ? '📱' : sync.state === 'error' ? '⚠️' : '⏳'; el.title = syncText(); }
   const st = document.getElementById('streak'); if (st) st.textContent = `🔥 ${streak()}`; const xc = document.getElementById('xpchip'); if (xc) { const lv = lvl(xpTotal()); xc.innerHTML = `<b>Lv.${lv.L}</b> ⭐ ${xpTotal().toLocaleString()}`; } const g = document.getElementById('synctext'); if (g) g.textContent = syncText(); }
-async function startSync(){ if (!window.claude || typeof window.claude.use !== 'function') { renderSync(); return; }
+/* ---------- Firebase family sync (used when the app runs outside claude.ai, e.g. GitHub Pages) ---------- */
+const FAM_KEY = 'hongfuekluk-fam';
+const famCode = () => { try { return localStorage.getItem(FAM_KEY) || ''; } catch (e) { return ''; } };
+const FB_VER = '10.14.1', fbSrc = n => `https://cdn.jsdelivr.net/npm/firebase@${FB_VER}/firebase-${n}-compat.js`;
+const loadJS = src => new Promise((ok, no) => { const el = document.createElement('script'); el.src = src; el.onload = ok; el.onerror = () => no(new Error('load ' + src)); document.head.appendChild(el); });
+const fbReady = () => !!window.FB_CONFIG && !(window.claude && typeof window.claude.use === 'function');
+function attachCol(col){ sync.col = col; sync.state = 'loading'; renderSync();
+  const to = setTimeout(() => { if (sync.state === 'loading') { sync.state = 'slow'; renderSync(); } }, 10000);
+  sync.unsub = sync.col.onSnapshot(qs => { if (!qs.metadata.fromCache && sync.state !== 'error') { clearTimeout(to); sync.state = 'on'; } mergeSnap(qs); renderSync(); }, err => { clearTimeout(to); sync.state = 'error'; sync.err = err && (err.code || err.message); renderSync(); }); }
+async function startFirebase(){ sync.mode = 'fb'; const code = famCode(); if (!window.FB_CONFIG || !code) { sync.state = 'local'; renderSync(); return; }
+  sync.state = 'loading'; renderSync();
+  try { if (!window.firebase || !firebase.firestore) { if (!window.firebase) await loadJS(fbSrc('app')); await loadJS(fbSrc('auth')); await loadJS(fbSrc('firestore')); }
+    if (!firebase.apps.length) { firebase.initializeApp(window.FB_CONFIG); firebase.firestore().settings({ ignoreUndefinedProperties: true, merge: true }); }
+    if (!firebase.auth().currentUser) await firebase.auth().signInAnonymously();
+    attachCol(firebase.firestore().collection('families/' + code + '/data'));
+  } catch (e) { sync.state = 'error'; sync.err = e && (e.code || e.message); renderSync(); } }
+function setFamily(code){ try { if (code) localStorage.setItem(FAM_KEY, code); else localStorage.removeItem(FAM_KEY); } catch (e) {}
+  if (sync.unsub) { try { sync.unsub(); } catch (e) {} sync.unsub = null; } sync.col = null; sync.dirty.clear(); startFirebase(); }
+const newFamCode = () => { const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let c = ''; const r = crypto.getRandomValues(new Uint32Array(10)); for (let i = 0; i < 10; i++) c += A[r[i] % A.length]; return 'PHUM-' + c.slice(0, 5) + '-' + c.slice(5); };
+/* ---------- backup / move data between the claude.ai link and the web version ---------- */
+function exportData(){ const docs = []; const pushDoc = (id, data) => docs.push({ id, data });
+  pushDoc('meta', { days: S.dayDev, goal: S.goal, resetAt: S.resetAt, xp: S.xpDev, spent: S.spentDev || {} });
+  pushDoc('logs', { logs: S.logs.slice(-300), missions: recentMissions(), clips: S.clips, gifts: S.gifts || {}, settings: { g: S.missionGrade, n: S.missionN, k: S.missionTopics } });
+  pushDoc('td', { tw: S.td.tw, wave: S.td.wave, best: S.td.best, t: S.td.t });
+  const g = {}; for (const [id, v] of Object.entries(S.ans)) { const k = groupKey(id); (g[k] = g[k] || {})[id] = v; } for (const [k, e] of Object.entries(g)) pushDoc(k, { e });
+  return 'NPHUM1:' + btoa(unescape(encodeURIComponent(JSON.stringify(docs)))); }
+function importData(txt){ const m = String(txt || '').trim().match(/NPHUM1:([A-Za-z0-9+/=]+)/); if (!m) return false; let docs;
+  try { docs = JSON.parse(decodeURIComponent(escape(atob(m[1])))); } catch (e) { return false; } if (!Array.isArray(docs)) return false;
+  const qs = { metadata: { fromCache: false }, docs: docs.map(d => ({ id: d.id, data: () => d.data, metadata: { hasPendingWrites: false } })) };
+  const meta = docs.find(d => d.id === 'meta'); if (meta && meta.data) { const g = meta.data.goal; meta.data.goal = 0; mergeSnap(qs); if (g && !S.goal) S.goal = g; } else mergeSnap(qs);
+  recomputeDays(); save(); if (sync.col) { ['meta', 'logs', 'td'].concat(Object.keys(S.ans).map(groupKey)).forEach(markDirty); } return true; }
+async function startSync(){ if (!window.claude || typeof window.claude.use !== 'function') { startFirebase(); return; }
   const [db, user] = await Promise.all([window.claude.use('db'), window.claude.use('user')]); const uid = user ? await user.id() : null;
   if (!db || !uid) { sync.state = 'local'; renderSync(); return; }
   sync.col = db.collection('data/users/' + uid); sync.state = 'loading'; renderSync();
@@ -347,9 +379,28 @@ function goalHTML(){ const t = S.days[today()] || 0; const p = Math.min(100, pct
     <p class="sec">ตั้งเป้าจำนวนข้อต่อวัน</p><div class="counts" style="grid-template-columns:repeat(4,minmax(0,1fr))">${[10, 20, 30, 50].map(n => `<button class="cnt ${n === S.goal ? 'on' : ''}" data-act="goal" data-v="${n}">${n}</button>`).join('')}</div>
     <p class="sec">28 วันที่ผ่านมา</p><div class="card" style="padding:14px"><div class="days">${cells.join('')}</div><p class="sub" style="margin:10px 0 0;font-size:14px">สีเข้มขึ้นเมื่อทำได้ใกล้หรือเกินเป้า · กรอบสีส้มคือวันนี้</p></div>
     <p class="sec">เสียงพูดชมและอ่านโจทย์</p><button class="ghost" style="margin-top:0" data-act="testVoice">🔊 ทดสอบเสียงภาษาไทย</button>${voiceInfo ? `<div class="explain ${voiceInfo.ok ? 'ok' : 'no'}" style="margin-top:10px">${esc(voiceInfo.msg)}</div>` : ''}
-    <p class="sec">ข้อมูลการฝึก</p><p class="sub" id="synctext">${esc(syncText())}</p>
+    <p class="sec">ข้อมูลการฝึก</p><p class="sub" id="synctext">${esc(syncText())}</p>${famHTML()}
     ${confirmReset ? `<div class="confirm"><b>ล้างประวัติการฝึกทั้งหมด?</b><br>คะแนน ข้อผิด และสถิติรายวันจะหายไป ย้อนกลับไม่ได้<div class="btns"><button class="ghost" style="margin:0" data-act="resetNo">ยกเลิก</button><button class="cta" style="background:var(--bad)" data-act="resetYes">ล้างข้อมูล</button></div></div>` : `<button class="ghost danger" data-act="reset">ล้างประวัติการฝึก</button>`}</div>`; }
 
+let famBox = null;
+function famHTML(){ const fb = fbReady(); const code = famCode(); let h = '';
+  if (fb) { h += `<div class="card famcard"><h3>👨‍👩‍👦 ซิงก์ข้ามเครื่องด้วยรหัสครอบครัว</h3>`;
+    if (code) h += `<p class="sub">รหัสของเครื่องนี้</p><div class="famcode">${esc(code)}</div><p class="sub">ใส่รหัสเดียวกันนี้ในคอม แท็บเล็ต และมือถือของน้องภูมิ ทุกเครื่องจะเห็นคะแนน สถิติ กล่องรางวัล และป้อมในเกมชุดเดียวกัน · เก็บรหัสไว้เป็นความลับ</p><button class="ghost" data-act="famCopy">📋 คัดลอกรหัส</button><button class="ghost" data-act="famLeave">ออกจากรหัสนี้ (เครื่องนี้ไม่ซิงก์)</button>`;
+    else h += `<p class="sub">เครื่องแรก: กด "สร้างรหัสใหม่" · เครื่องถัดไป: พิมพ์รหัสเดิมแล้วกด "ใช้รหัสนี้" ข้อมูลที่ทำไว้ในเครื่องจะรวมกันอัตโนมัติ</p><button class="cta" data-act="famNew">✨ สร้างรหัสครอบครัวใหม่</button><form data-act-form="famJoin" style="margin-top:10px"><input id="famin" class="faminput" placeholder="PHUM-XXXXX-XXXXX" autocomplete="off" autocapitalize="characters"><button class="ghost" type="submit">ใช้รหัสนี้</button></form>`;
+    h += `</div>`; }
+  h += `<details class="card famcard"><summary>📦 ย้ายหรือสำรองข้อมูล${fb ? ' (ย้ายจากลิงก์ claude.ai มาเว็บนี้)' : ' (ย้ายไปเว็บ GitHub)'}</summary>
+    <p class="sub">1) ในแอปเครื่องเดิมกด "คัดลอกข้อมูล" 2) มาที่แอปอีกที่ วางในช่องด้านล่างแล้วกด "นำเข้า" — ข้อมูลจะรวมกัน ไม่ลบของเดิม</p>
+    <button class="ghost" data-act="dataCopy">📋 คัดลอกข้อมูลของเครื่องนี้</button>${famBox ? `<textarea class="copybox" readonly>${esc(famBox)}</textarea><p class="sub">คัดลอกข้อความในกล่องด้วยตัวเอง</p>` : ''}
+    <form data-act-form="dataImport"><textarea id="impin" class="copybox" placeholder="วางข้อมูลที่ขึ้นต้นด้วย NPHUM1: ที่นี่"></textarea><button class="cta" type="submit">📥 นำเข้าข้อมูล</button></form></details>`;
+  return h; }
+const FAM_ACT = {
+  famNew: () => { setFamily(newFamCode()); toast('สร้างรหัสครอบครัวแล้ว'); render(); },
+  famJoin: () => { const el = document.getElementById('famin'); const v = (el && el.value || '').toUpperCase().replace(/\s+/g, ''); if (!/^PHUM-[A-Z0-9]{5}-[A-Z0-9]{5}$/.test(v)) { toast('รหัสไม่ถูกต้อง ตัวอย่าง PHUM-AB2CD-EF3GH'); return; } setFamily(v); toast('เชื่อมรหัสครอบครัวแล้ว กำลังรวมข้อมูล…'); render(); },
+  famLeave: () => { setFamily(''); toast('เครื่องนี้หยุดซิงก์แล้ว ข้อมูลยังอยู่ในเครื่อง'); render(); },
+  famCopy: async () => { try { await navigator.clipboard.writeText(famCode()); toast('คัดลอกรหัสแล้ว'); } catch (e) { toast(famCode()); } },
+  dataCopy: async () => { const t = exportData(); try { await navigator.clipboard.writeText(t); famBox = null; toast('คัดลอกข้อมูลแล้ว ไปวางในแอปอีกที่ได้เลย'); } catch (e) { famBox = t; } render(); },
+  dataImport: () => { const el = document.getElementById('impin'); if (importData(el && el.value)) { toast('นำเข้าข้อมูลเรียบร้อย 🎉'); render(); } else toast('ข้อมูลไม่ถูกต้อง ต้องขึ้นต้นด้วย NPHUM1:'); }
+};
 function lessonViewHTML(){ const p = pending; const sb = SUBJ.find(x => x.id === p.refs[0][1]); const many = p.refs.length > 3;
   const clips = p.refs.slice(0, 3).map(([g, s2, c]) => { const cl = clipFor(g, s2, c); const ch = QB.chapters(g, s2)[c];
     return `<a class="clipcard" href="${esc(cl.url)}" target="_blank" rel="noopener" data-act="clipOpened"><span class="play">▶</span><span class="ctx"><b>${esc(ch.name)}</b><span>${cl.own ? 'คลิปที่ผู้ปกครองเลือกไว้' : 'เปิด YouTube ค้นหาคลิปสอนบทนี้ · เลือกคลิปที่ยาวไม่เกิน 10 นาที'}</span></span>${p.clip ? '<span class="seen">ดูแล้ว ✓</span>' : ''}</a>`; }).join('');
@@ -418,6 +469,7 @@ document.addEventListener('submit', e => { const f = e.target.closest('[data-act
 document.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (!b || b.disabled) return; const f = ACT[b.dataset.act]; if (f) f(b.dataset.v, b); });
 
 /* ---------- boot (keeps an open quiz across live updates) ---------- */
+Object.assign(ACT, FAM_ACT);
 startSync();
 window.claude?.hot?.snapshot?.(() => ({ view, sess: sess ? { mode: sess.mode, title: sess.title, ids: sess.ids, i: sess.i, picks: sess.picks, msgs: sess.msgs, pts: sess.pts, score: sess.score, levelUp: sess.levelUp, run: sess.run, best: sess.best, start: sess.start, end: sess.end || 0 } : null }));
 /* ---------- กล่องสุ่มรางวัล: ทุก 2,000 แต้ม · กล่องที่ 6, 12, 18 … เป็นแจ็กพอต ---------- */

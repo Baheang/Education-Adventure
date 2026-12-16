@@ -1,0 +1,10 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // ข้อมูลของแต่ละครอบครัว อ่าน/เขียนได้เฉพาะผู้ที่รู้รหัสครอบครัว (PHUM-XXXXX-XXXXX)
+    match /families/{fam}/data/{doc} {
+      allow read, write: if request.auth != null
+        && fam.matches('PHUM-[A-Z0-9]{5}-[A-Z0-9]{5}');
+    }
+  }
+}
