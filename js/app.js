@@ -168,7 +168,7 @@ function sequential(){ const all = QB.build(S.grade, S.subj); const startAt = al
 function wrongList(){ return Object.entries(S.ans).filter(([, a]) => a[0] === 0).sort((x, y) => y[1][2] - x[1][2]).map(([id]) => byId(id)).filter(Boolean); }
 
 const refsOf = items => { const seen = new Set(), out = []; items.forEach(q => { const [g, s] = q.id.split('-'); const k = g + '-' + s + '-' + q.ch; if (!seen.has(k)) { seen.add(k); out.push([+g, s, q.ch]); } }); return out; };
-function goLesson(p){ if (!p.refs) p.refs = p.chs ? p.chs.map(c => [p.grade, p.subj, c]) : refsOf(p.items); if (!p.items.length) { toast('ไม่มีข้อให้ฝึกในส่วนนี้'); return; } p.t0 = Date.now(); pending = p; view = 'lesson'; stopSpeak(); render(); window.scrollTo(0, 0); }
+function goLesson(p){ if (!p.refs) p.refs = p.chs ? p.chs.map(c => [p.grade, p.subj, c]) : refsOf(p.items); if (!p.items.length) { toast('ไม่มีข้อให้ฝึกในส่วนนี้'); return; } p.t0 = Date.now(); p.away = 0; p.hidAt = 0; p.warn = 0; pending = p; view = 'lesson'; stopSpeak(); render(); window.scrollTo(0, 0); }
 function lessonCard(g, s, ci, open){ const L = (QB.LESSONS[g + '-' + s] || [])[ci]; const ch = QB.chapters(g, s)[ci]; if (!L || !ch) return '';
   const photos = L.filter(x => x.startsWith('photo:') && QB.PHOTOS && QB.PHOTOS[x.slice(6)]); const pts = L.filter(x => !x.startsWith('ตัวอย่าง') && !x.startsWith('fig:') && !x.startsWith('photo:')), ex = L.filter(x => x.startsWith('ตัวอย่าง')), figs = L.filter(x => x.startsWith('fig:') && QB.LFIG && QB.LFIG[x.slice(4)]);
   return `<details class="lesson" ${open ? 'open' : ''}><summary><span class="lnum">${ci + 1}</span><span>${esc(ch.name)}</span></summary>${photos.map(x => { const ph = QB.PHOTOS[x.slice(6)]; return `<figure class="photo"><img src="${ph.src}" alt="${esc(ph.th)}" loading="lazy"><figcaption><b>${esc(ph.th)}</b><span>ภาพ: ${esc(ph.author)} · ${esc(ph.license)} · <a href="https://commons.wikimedia.org/wiki/File:${encodeURIComponent(ph.file)}" target="_blank" rel="noopener">Wikimedia Commons</a></span></figcaption></figure>`; }).join('')}<ul>${pts.map(x => `<li>${x}</li>`).join('')}</ul>${figs.map(f => `<div class="figbox lfig">${QB.LFIG[f.slice(4)]()}</div>`).join('')}${ex.map(x => `<div class="lex">💡 ${x}</div>`).join('')}</details>`; }
@@ -405,20 +405,36 @@ const FAM_ACT = {
   dataCopy: async () => { const t = exportData(); try { await navigator.clipboard.writeText(t); famBox = null; toast('คัดลอกข้อมูลแล้ว ไปวางในแอปอีกที่ได้เลย'); } catch (e) { famBox = t; } render(); },
   dataImport: () => { const el = document.getElementById('impin'); if (importData(el && el.value)) { toast('นำเข้าข้อมูลเรียบร้อย 🎉'); render(); } else toast('ข้อมูลไม่ถูกต้อง ต้องขึ้นต้นด้วย NPHUM1:'); }
 };
+/* ---------- must review (read summary or watch clip) at least 5 minutes before exercises ---------- */
+const STUDY_SECS = 300;
+const studyKey = ([g, s2, c]) => `${g}-${s2}-${c}`;
+function studiedToday(p){ const d = (S.studied || {})[today()] || {}; return p.refs.every(r => d[studyKey(r)]); }
+function studySecs(p){ const now = Date.now(); let away = p.away || 0; if (p.hidAt && !p.clip) away += now - p.hidAt; return Math.max(0, Math.round((now - p.t0 - away) / 1000)); }
+function studyLeft(p){ return studiedToday(p) ? 0 : Math.max(0, STUDY_SECS - studySecs(p)); }
+function markStudied(p){ const t = today(); S.studied = S.studied || {}; for (const d of Object.keys(S.studied)) if (d !== t) delete S.studied[d]; const o = S.studied[t] = S.studied[t] || {}; p.refs.forEach(r => o[studyKey(r)] = 1); save(); }
+const mmss = n => `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`;
+document.addEventListener('visibilitychange', () => { const p = pending; if (!p || view !== 'lesson') return; if (document.hidden) p.hidAt = Date.now(); else if (p.hidAt) { if (!p.clip) p.away += Date.now() - p.hidAt; p.hidAt = 0; studyTick(); } });
+function studyGateHTML(p){ const left = studyLeft(p); const done = STUDY_SECS - left; const pc = Math.round(done / STUDY_SECS * 100);
+  if (!left) return `<div class="studygate ok" id="studygate"><b>✅ ทบทวนครบแล้ว เก่งมาก${NAME}!</b><span>พร้อมลุยแบบฝึกหัดแล้ว</span></div>`;
+  return `<div class="studygate ${p.warn ? 'warn' : ''}" id="studygate">${p.warn ? `<b>⚠️ ${NAME} ทบทวนความรู้ก่อนทำแบบฝึกหัดนะ</b><span>อ่านสรุปหรือดูคลิปให้ครบ 5 นาทีก่อน แล้วจะทำได้ดีขึ้นแน่นอน 💪</span>` : `<b>⏳ ทบทวนความรู้ก่อน 5 นาที</b><span>อ่านสรุปด้านบน หรือดูคลิปสอนใน YouTube</span>`}
+    <div class="sgbar"><i style="width:${pc}%"></i></div><span class="sgleft">ทบทวนแล้ว ${mmss(done)} · อีก <b>${mmss(left)}</b> นาที จึงเริ่มทำแบบฝึกหัดได้</span></div>`; }
+function studyTick(){ const p = pending; if (!p || view !== 'lesson') return; const left = studyLeft(p); const g = document.getElementById('studygate'); if (!left && !studiedToday(p)) markStudied(p);
+  if (g) g.outerHTML = studyGateHTML(p); const btn = document.getElementById('beginbtn'); if (btn) { btn.classList.toggle('locked', !!left); btn.textContent = left ? `🔒 เริ่มทำแบบฝึกหัดได้ในอีก ${mmss(left)}` : `เข้าใจแล้ว เริ่มทำแบบฝึกหัด ${p.items.length} ข้อ 🚀`; } }
 function lessonViewHTML(){ const p = pending; const sb = SUBJ.find(x => x.id === p.refs[0][1]); const many = p.refs.length > 3;
   const clips = p.refs.slice(0, 3).map(([g, s2, c]) => { const cl = clipFor(g, s2, c); const ch = QB.chapters(g, s2)[c];
     return `<a class="clipcard" href="${esc(cl.url)}" target="_blank" rel="noopener" data-act="clipOpened"><span class="play">▶</span><span class="ctx"><b>${esc(ch.name)}</b><span>${cl.own ? 'คลิปที่ผู้ปกครองเลือกไว้' : 'เปิด YouTube ค้นหาคลิปสอนบทนี้ · เลือกคลิปที่ยาวไม่เกิน 10 นาที'}</span></span>${p.clip ? '<span class="seen">ดูแล้ว ✓</span>' : ''}</a>`; }).join('');
   return `<div class="wrap" style="padding-top:16px"><section class="card clipbox"><div class="stepn">ขั้นที่ 1</div><h2>🎬 ดูคลิปสอนก่อน (ไม่เกิน 10 นาที)</h2>${clips}<p class="sub" style="margin:8px 0 0">ดูจบแล้วกลับมาที่แอปนี้ เพื่ออ่านสรุปและทำแบบฝึกหัดต่อ</p></section>
-    <section class="card lhero" style="margin-top:14px"><div class="stepn">ขั้นที่ 2</div><div class="lbig">📖</div><h2>อ่านสรุปก่อนนะ ${NAME}</h2><p class="sub" style="margin:0">${sb.icon} ${esc(p.title)} · ${p.refs.length} บท · ${p.items.length} ข้อ<br>อ่านสั้น ๆ ไม่ถึง 2 นาที แล้วไปลุยโจทย์กัน!</p></section>
+    <section class="card lhero" style="margin-top:14px"><div class="stepn">ขั้นที่ 2</div><div class="lbig">📖</div><h2>อ่านสรุปก่อนนะ ${NAME}</h2><p class="sub" style="margin:0">${sb.icon} ${esc(p.title)} · ${p.refs.length} บท · ${p.items.length} ข้อ<br>${studyLeft(p) ? 'ทบทวนอย่างน้อย 5 นาที (อ่านสรุปหรือดูคลิป) แล้วไปลุยโจทย์กัน!' : 'วันนี้ทบทวนบทนี้ครบแล้ว อ่านซ้ำอีกนิดก็ได้นะ'}</p></section>
     <div style="margin-top:14px">${p.refs.map(([g, s2, c], k) => lessonCard(g, s2, c, !many || k === 0)).join('')}</div>
     ${many ? '<p class="sub" style="text-align:center">แตะชื่อบทเพื่อเปิดอ่านสรุปบทอื่น ๆ</p>' : ''}
-    <div style="display:grid;gap:10px;margin:16px 0 8px"><div class="stepn" style="text-align:center">ขั้นที่ 3</div><button class="cta" data-act="beginPending">เข้าใจแล้ว เริ่มทำแบบฝึกหัด ${p.items.length} ข้อ 🚀</button><button class="ghost" style="margin:0" data-act="beginPending" data-v="skip">ข้ามไปทำโจทย์เลย</button><button class="link" data-act="nav" data-v="home">← กลับไปเลือกบท</button></div></div>`; }
+    <div style="display:grid;gap:10px;margin:16px 0 8px"><div class="stepn" style="text-align:center">ขั้นที่ 3</div>${studyGateHTML(p)}<button class="cta ${studyLeft(p) ? 'locked' : ''}" id="beginbtn" data-act="beginPending">${studyLeft(p) ? `🔒 เริ่มทำแบบฝึกหัดได้ในอีก ${mmss(studyLeft(p))}` : `เข้าใจแล้ว เริ่มทำแบบฝึกหัด ${p.items.length} ข้อ 🚀`}</button><button class="link" data-act="nav" data-v="home">← กลับไปเลือกบท</button></div></div>`; }
 /* ---------- render ---------- */
 function render(){ clearInterval(timerId); setTimeout(renderSync, 0); if (view === 'td' && document.getElementById('tdcv')) { tdUI(); return; }
   document.querySelectorAll('nav.bot button').forEach(b => b.classList.toggle('on', b.dataset.v === (['quiz', 'result', 'lesson', 'gift', 'td'].includes(view) ? 'home' : view)));
   
   app.innerHTML = view === 'lesson' && pending ? lessonViewHTML() : view === 'home' ? homeHTML() : view === 'quiz' ? quizHTML() : view === 'result' ? resultHTML() : view === 'report' ? reportHTML() : view === 'review' ? reviewHTML() : view === 'parent' ? parentHTML() : view === 'gift' ? giftHTML() : view === 'td' ? tdHTML() : goalHTML();
   if (view === 'td') tdInit();
+  if (view === 'lesson' && pending) timerId = setInterval(studyTick, 1000);
   if (view === 'quiz') { const tick = () => { const el = document.getElementById('timer'); if (!el) return; const s = Math.floor((Date.now() - sess.start) / 1000); el.textContent = `⏱ ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; }; tick(); timerId = setInterval(tick, 1000); } }
 let toastT; function toast(m){ let el = document.querySelector('.toast'); if (!el) { el = document.createElement('div'); el.className = 'toast'; el.setAttribute('role', 'status'); document.body.appendChild(el); } el.textContent = m; clearTimeout(toastT); toastT = setTimeout(() => el.remove(), 2600); }
 
@@ -459,7 +475,8 @@ const ACT = {
   reroll: () => { const d = today(); const m = S.missions[d]; if (m && m.topics.some(t => t.read || t.quiz)) return; delete S.missions[d]; const nm = makeMission(d + '#' + Date.now()); nm.created = Date.now(); S.missions[d] = nm; save(); markDirty('logs'); toast('สุ่มหัวข้อใหม่แล้ว'); render(); },
   testVoice: () => testVoice(),
   peekLesson: () => { sess.showL = !sess.showL; render(); if (sess.showL) window.scrollTo(0, 0); },
-  beginPending: v => { const p = pending; pending = null; if (!p) return; startSession(p.mode, p.items, p.title); if (sess) { sess.clip = p.clip ? 1 : 0; sess.lessonSecs = v === 'skip' ? 0 : Math.min(3600, Math.round((Date.now() - p.t0) / 1000)); if (p.mission) { sess.mission = p.mission; const m = S.missions[p.mission.d]; if (m && m.topics[p.mission.k] && v !== 'skip') { m.topics[p.mission.k].read = 1; save(); markDirty('logs'); } } } },
+  beginPending: v => { const p0 = pending; if (p0 && studyLeft(p0)) { p0.warn = 1; studyTick(); toast(`ทบทวนความรู้ก่อนทำแบบฝึกหัดนะ อีก ${mmss(studyLeft(p0))} นาที`); sayShort(`${NAME} ทบทวนความรู้ก่อนทำแบบฝึกหัดนะ อ่านสรุปหรือดูคลิปให้ครบห้านาทีก่อน`); const g = document.getElementById('studygate'); if (g) g.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
+    const p = pending; pending = null; if (!p) return; startSession(p.mode, p.items, p.title); if (sess) { sess.clip = p.clip ? 1 : 0; sess.lessonSecs = v === 'skip' ? 0 : Math.min(3600, Math.round((Date.now() - p.t0) / 1000)); if (p.mission) { sess.mission = p.mission; const m = S.missions[p.mission.d]; if (m && m.topics[p.mission.k] && v !== 'skip') { m.topics[p.mission.k].read = 1; save(); markDirty('logs'); } } } },
   voice: () => { S.voice = !S.voice; save(); if (!S.voice) stopSpeak(); render(); },
   retryWrong: () => { const w = sess.items.filter((q, i) => sess.picks[i] !== q.ans); goLesson({ mode: 'practice', items: w, title: 'ฝึกข้อที่ผิดอีกครั้ง' }); },
   reviewAll: () => goLesson({ mode: 'practice', items: wrongList().slice(0, 20), title: 'ทบทวนข้อผิด' }),
