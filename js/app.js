@@ -93,10 +93,14 @@ function attachCol(col){ sync.col = col; sync.state = 'loading'; renderSync();
 async function startFirebase(){ sync.mode = 'fb'; const code = famCode(); if (!window.FB_CONFIG || !code) { sync.state = 'local'; renderSync(); return; }
   sync.state = 'loading'; renderSync();
   try { if (!window.firebase || !firebase.firestore) { if (!window.firebase) await loadJS(fbSrc('app')); await loadJS(fbSrc('auth')); await loadJS(fbSrc('firestore')); }
-    if (!firebase.apps.length) { firebase.initializeApp(window.FB_CONFIG); firebase.firestore().settings({ ignoreUndefinedProperties: true, merge: true }); }
+    if (!firebase.apps.length) { firebase.initializeApp(window.FB_CONFIG); firebase.firestore().settings({ ignoreUndefinedProperties: true, experimentalForceLongPolling: true, experimentalAutoDetectLongPolling: false, merge: true }); }
     if (!firebase.auth().currentUser) await firebase.auth().signInAnonymously();
-    attachCol(firebase.firestore().collection('families/' + code + '/data'));
-  } catch (e) { sync.state = 'error'; sync.err = e && (e.code || e.message); renderSync(); } }
+    attachCol(fbWrap(firebase.firestore().collection('families/' + code + '/data')));
+  } catch (e) { sync.state = 'error'; sync.err = e && (e.code || e.message); console.error('fb', e && e.message); renderSync(); } }
+/* Firestore cannot store arrays inside arrays, so each document is kept as one JSON string */
+function fbWrap(raw){ const dec = d => { const v = d.data() || {}; if (typeof v.j !== 'string') return v; try { return JSON.parse(v.j); } catch (e) { return {}; } };
+  return { doc: k => ({ set: body => raw.doc(k).set({ j: JSON.stringify(body), t: Date.now() }) }),
+    onSnapshot: (next, err) => raw.onSnapshot(qs => next({ metadata: qs.metadata, docs: qs.docs.map(d => ({ id: d.id, metadata: d.metadata, data: () => dec(d) })) }), err) }; }
 function setFamily(code){ try { if (code) localStorage.setItem(FAM_KEY, code); else localStorage.removeItem(FAM_KEY); } catch (e) {}
   if (sync.unsub) { try { sync.unsub(); } catch (e) {} sync.unsub = null; } sync.col = null; sync.dirty.clear(); startFirebase(); }
 const newFamCode = () => { const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let c = ''; const r = crypto.getRandomValues(new Uint32Array(10)); for (let i = 0; i < 10; i++) c += A[r[i] % A.length]; return 'PHUM-' + c.slice(0, 5) + '-' + c.slice(5); };
